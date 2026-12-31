@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>2026 Travel Recap — 9:16</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%;
+      background: #07090d;
+      color: #f4f7fb;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      display: flex; align-items: center; justify-content: center;
+      overflow: hidden;
+    }
+    .phone-frame {
+      position: relative;
+      width: min(100vw, calc(100vh * 9 / 16));
+      height: min(100vh, calc(100vw * 16 / 9));
+      background: #0b0f17;
+      overflow: hidden;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.65);
+    }
+    #map { width: 100%; height: 100%; z-index: 1; }
+    .leaflet-control-attribution { display: none; }
+
+    .hud-top {
+      position: absolute; top: 24px; left: 16px; right: 16px;
+      z-index: 500; pointer-events: none;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .badge {
+      align-self: flex-start;
+      background: rgba(14, 20, 32, 0.82);
+      border: 1px solid rgba(255,255,255,0.14);
+      backdrop-filter: blur(8px);
+      padding: 6px 12px; border-radius: 999px;
+      font-size: 12px; font-weight: 700; letter-spacing: 0.04em;
+      color: #7dd3fc;
+    }
+    .stats {
+      display: flex; justify-content: space-between; align-items: flex-end;
+      background: rgba(10, 15, 24, 0.78);
+      border: 1px solid rgba(255,255,255,0.1);
+      backdrop-filter: blur(8px);
+      padding: 12px 14px; border-radius: 16px;
+    }
+    .date-label { font-size: 12px; color: #94a3b8; }
+    .place-label { font-size: 17px; font-weight: 800; line-height: 1.2; margin-top: 2px; }
+    .km-box { text-align: right; }
+    .km-val { font-size: 20px; font-weight: 900; color: #38bdf8; }
+    .km-sub { font-size: 10px; color: #94a3b8; }
+
+    .progress-wrap {
+      position: absolute; bottom: 84px; left: 16px; right: 16px;
+      z-index: 500; pointer-events: none;
+    }
+    .progress-bar {
+      width: 100%; height: 4px; border-radius: 999px;
+      background: rgba(255,255,255,0.16); overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%; width: 0%;
+      background: linear-gradient(90deg, #38bdf8, #a855f7, #f43f5e);
+      transition: width 0.12s linear;
+    }
+
+    .controls {
+      position: absolute; bottom: 22px; left: 16px; right: 16px;
+      z-index: 600; display: flex; gap: 8px; justify-content: center;
+    }
+    button {
+      background: rgba(15, 23, 42, 0.9);
+      color: #f8fafc;
+      border: 1px solid rgba(255,255,255,0.18);
+      padding: 10px 14px; border-radius: 12px;
+      font-size: 13px; font-weight: 700; cursor: pointer;
+      backdrop-filter: blur(8px);
+    }
+    button:active { transform: scale(0.97); }
+  </style>
+</head>
+<body>
+  <div class="phone-frame">
+    <div id="map"></div>
+
+    <div class="hud-top">
+      <div class="badge">2026 TRAVEL RECAP • ESTIMASI</div>
+      <div class="stats">
+        <div>
+          <div class="date-label" id="hudDate">4 Jan 2026</div>
+          <div class="place-label" id="hudPlace">Jombang</div>
+        </div>
+        <div class="km-box">
+          <div class="km-val" id="hudKm">0 km</div>
+          <div class="km-sub">jarak kumulatif</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="progress-wrap">
+      <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+    </div>
+
+    <div class="controls">
+      <button id="btnPlay">Pause</button>
+      <button id="btnSpeed">2x</button>
+      <button id="btnRestart">Restart</button>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    const COORDS = {
+      jombang:      [-7.5459, 112.2336],
+      surabaya:     [-7.2658, 112.7426],
+      kertosono:    [-7.5966, 112.0996],
+      lombok:       [-8.6500, 116.3249],
+      jogja:        [-7.8014, 110.3647],
+      sleman:       [-7.6877, 110.4143],
+      bantul:       [-7.9970, 110.2760],
+      senen:        [-6.1745, 106.8427],
+      tanahabang:   [-6.1862, 106.8109],
+      manggarai:    [-6.2102, 106.8503],
+      mampang:      [-6.2427, 106.8267],
+      parungpanjang:[-6.3578, 106.5646],
+      cisauk:       [-6.3263, 106.6392],
+      bsd:          [-6.2653, 106.6525]
+    };
+
+    const baseStops = [
+      { date: "4 Jan 2026",   place: "Jombang (Awal Tahun)", key: "jombang", zoom: 8 },
+      { date: "18 Jan 2026",  place: "Surabaya Gubeng", key: "surabaya", zoom: 8 },
+      { date: "2 Feb 2026",   place: "Stasiun Jombang", key: "jombang", zoom: 8 },
+      { date: "8 Feb 2026",   place: "Jakarta (Pasar Senen & Mampang)", key: "mampang", zoom: 9 },
+      { date: "21 Feb 2026",  place: "Parungpanjang", key: "parungpanjang", zoom: 10 },
+      { date: "7 Mar 2026",   place: "GBK / Senayan, Jakarta", key: "tanahabang", zoom: 10 },
+      { date: "21 Mar 2026",  place: "PeTIK Jombang", key: "jombang", zoom: 8 },
+      { date: "20 Apr 2026",  place: "Tanah Abang & Dharmais", key: "tanahabang", zoom: 10 },
+      { date: "7 Mei 2026",   place: "Pasar Senen → Jombang", key: "senen", zoom: 7 },
+      { date: "13 Mei 2026",  place: "PeTIK II Jombang", key: "jombang", zoom: 8 },
+      { date: "19 Agu 2026",  place: "Kertosono & Surabaya", key: "surabaya", zoom: 7 },
+      { date: "20 Agu 2026",  place: "Lombok", key: "lombok", zoom: 6 },
+      { date: "22 Agu 2026",  place: "Bantul (Goa Cemara & Kuwaru)", key: "bantul", zoom: 8 },
+      { date: "9 Sep 2026",   place: "Titik Nol KM Yogyakarta", key: "jogja", zoom: 9 },
+      { date: "10 Sep 2026",  place: "UII Sleman", key: "sleman", zoom: 9 },
+      { date: "25 Sep 2026",  place: "Pulang ke Parungpanjang", key: "parungpanjang", zoom: 10 },
+      { date: "11 Okt 2026",  place: "Ruko Northridge BSD", key: "bsd", zoom: 11 }
+    ];
+
+    // Duplikasi bolak-balik Parungpanjang <-> Cisauk <-> BSD (3 bulan kerja: Okt - Des)
+    const workLoop = [];
+    const totalLoops = 24; // naikkan/turunkan sesuai selera
+    for (let i = 1; i <= totalLoops; i++) {
+      const approxMonth = i <= 8 ? "Okt" : i <= 16 ? "Nov" : "Des";
+      workLoop.push(
+        { date: `${approxMonth} 2026 (#${i})`, place: "Parungpanjang → Cisauk", key: "cisauk", zoom: 12 },
+        { date: `${approxMonth} 2026 (#${i})`, place: "ed baker BAKEHOUSE (BSD)", key: "bsd", zoom: 12 },
+        { date: `${approxMonth} 2026 (#${i})`, place: "BSD → Parungpanjang", key: "parungpanjang", zoom: 11 }
+      );
+    }
+
+    const stops = [...baseStops, ...workLoop];
+
+    function haversineKm(a, b) {
+      const R = 6371;
+      const toRad = d => d * Math.PI / 180;
+      const dLat = toRad(b[0] - a[0]);
+      const dLon = toRad(b[1] - a[1]);
+      const lat1 = toRad(a[0]), lat2 = toRad(b[0]);
+      const x = Math.sin(dLat/2)**2 + Math.cos(lat1)*Math.cos(lat2)*Math.sin(dLon/2)**2;
+      return 2 * R * Math.asin(Math.sqrt(x));
+    }
+
+    function makeArc(a, b, segments = 24) {
+      const dist = haversineKm(a, b);
+      const lift = Math.min(2.6, Math.max(0.03, dist / 420));
+      const pts = [];
+      for (let i = 0; i <= segments; i++) {
+        const t = i / segments;
+        const lat = a[0] + (b[0] - a[0]) * t + Math.sin(Math.PI * t) * lift * 0.45;
+        const lng = a[1] + (b[1] - a[1]) * t;
+        pts.push([lat, lng]);
+      }
+      return pts;
+    }
+
+    const map = L.map("map", { zoomControl: false, attributionControl: false })
+      .setView(COORDS[stops[0].key], stops[0].zoom);
+
+    L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
+      maxZoom: 18
+    }).addTo(map);
+
+    const marker = L.circleMarker(COORDS[stops[0].key], {
+      radius: 7, color: "#fff", weight: 2, fillColor: "#38bdf8", fillOpacity: 1
+    }).addTo(map);
+
+    let idx = 0;
+    let totalKm = 0;
+    let playing = true;
+    let speed = 2;
+    let timer = null;
+    let drawnLayers = [];
+
+    function updateHud() {
+      const s = stops[idx];
+      document.getElementById("hudDate").textContent = s.date;
+      document.getElementById("hudPlace").textContent = s.place;
+      document.getElementById("hudKm").textContent = `${Math.round(totalKm).toLocaleString("id-ID")} km`;
+      document.getElementById("progressFill").style.width = `${((idx + 1) / stops.length) * 100}%`;
+    }
+
+    function step() {
+      if (!playing) return;
+      if (idx < stops.length - 1) {
+        const prev = stops[idx];
+        const next = stops[idx + 1];
+        const a = COORDS[prev.key];
+        const b = COORDS[next.key];
+        const isWork = prev.key === "parungpanjang" && next.key === "cisauk"
+          || prev.key === "cisauk" && next.key === "bsd"
+          || prev.key === "bsd" && next.key === "parungpanjang";
+
+        const segKm = haversineKm(a, b) * (isWork ? 1.35 : 1.25);
+        totalKm += segKm;
+
+        const arc = makeArc(a, b, isWork ? 8 : 24);
+        const line = L.polyline(arc, {
+          color: isWork ? "#f59e0b" : "#38bdf8",
+          weight: isWork ? 2.2 : 3.4,
+          opacity: isWork ? 0.55 : 0.92
+        }).addTo(map);
+        drawnLayers.push(line);
+
+        idx++;
+        marker.setLatLng(b).setStyle({ fillColor: isWork ? "#f59e0b" : "#38bdf8" });
+        map.flyTo(b, next.zoom, { duration: isWork ? 0.22 / speed : 0.75 / speed });
+        updateHud();
+
+        const delay = isWork ? Math.max(90, 260 / speed) : Math.max(250, 950 / speed);
+        timer = setTimeout(step, delay);
+      } else {
+        playing = false;
+        document.getElementById("btnPlay").textContent = "Play";
+      }
+    }
+
+    function restart() {
+      clearTimeout(timer);
+      drawnLayers.forEach(l => map.removeLayer(l));
+      drawnLayers = [];
+      idx = 0;
+      totalKm = 0;
+      playing = true;
+      document.getElementById("btnPlay").textContent = "Pause";
+      marker.setLatLng(COORDS[stops[0].key]).setStyle({ fillColor: "#38bdf8" });
+      map.setView(COORDS[stops[0].key], stops[0].zoom);
+      updateHud();
+      timer = setTimeout(step, 500);
+    }
+
+    document.getElementById("btnPlay").addEventListener("click", () => {
+      playing = !playing;
+      document.getElementById("btnPlay").textContent = playing ? "Pause" : "Play";
+      if (playing) step();
+      else clearTimeout(timer);
+    });
+
+    document.getElementById("btnSpeed").addEventListener("click", (e) => {
+      speed = speed === 1 ? 2 : speed === 2 ? 4 : 1;
+      e.target.textContent = `${speed}x`;
+    });
+
+    document.getElementById("btnRestart").addEventListener("click", restart);
+
+    updateHud();
+    timer = setTimeout(step, 600);
+  </script>
+</body>
+</html>
